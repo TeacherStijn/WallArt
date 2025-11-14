@@ -1,0 +1,119 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Microfoon + Image</title>
+    <style>
+      body {
+        font-family: sans-serif;
+        padding: 20px;
+      }
+      #recordBtn {
+        padding: 10px 20px;
+        font-size: 16px;
+      }
+      #imageResult {
+        display: block;
+        margin-top: 20px;
+        max-width: 90vw;
+        max-height: 80vh;
+        object-fit: contain;
+        border: 1px solid #ccc;
+      }
+    </style>
+  </head>
+  <body>
+    <button id="recordBtn">Ingedrukt houden om op te nemen</button>
+    <p id="status"></p>
+    <h3>Transcriptie:</h3>
+    <pre id="result"></pre>
+
+    <h3>Gegenereerde afbeelding:</h3>
+    <img id="imageResult" alt="Gegenereerde AI-afbeelding" />
+
+    <script>
+      const recordBtn = document.getElementById("recordBtn");
+      const statusEl = document.getElementById("status");
+      const resultEl = document.getElementById("result");
+      const imageEl = document.getElementById("imageResult");
+
+      let mediaRecorder = null;
+      let chunks = [];
+
+      async function initRecorder() {
+        statusEl.textContent = "Microfoon toestemming vragen...";
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+
+        const options = { mimeType: "audio/webm" };
+        mediaRecorder = new MediaRecorder(stream, options);
+
+        mediaRecorder.ondataavailable = e => {
+          chunks.push(e.data);
+        };
+
+        mediaRecorder.onstop = async () => {
+          const blob = new Blob(chunks, { type: "audio/webm" });
+          chunks = [];
+
+          statusEl.textContent =
+            "Uploaden, transcriberen en afbeelding genereren...";
+
+          const formData = new FormData();
+          formData.append("audio", blob, "recording.webm");
+
+          try {
+            const res = await fetch("/transcribe", {
+              method: "POST",
+              body: formData
+            });
+            const data = await res.json();
+
+            if (data.error) {
+              statusEl.textContent = "Fout: " + data.error;
+              return;
+            }
+
+            statusEl.textContent = "Klaar";
+            resultEl.textContent = data.text || "";
+
+            if (data.imageBase64) {
+              imageEl.src = "data:image/png;base64," + data.imageBase64;
+            } else {
+              imageEl.removeAttribute("src");
+            }
+          } catch (err) {
+            statusEl.textContent =
+              "Fout bij transcriberen of afbeelding genereren";
+            resultEl.textContent = String(err);
+          }
+        };
+
+        statusEl.textContent = "Klaar om op te nemen";
+      }
+
+      recordBtn.addEventListener("mousedown", async () => {
+        try {
+          if (!mediaRecorder) {
+            await initRecorder();
+          }
+          chunks = [];
+          mediaRecorder.start();
+          statusEl.textContent = "Opnemen...";
+        } catch (err) {
+          statusEl.textContent = "Kan niet opnemen";
+          console.error(err);
+        }
+      });
+
+      function stopRecording() {
+        if (mediaRecorder && mediaRecorder.state === "recording") {
+          statusEl.textContent = "Stoppen...";
+          mediaRecorder.stop();
+        }
+      }
+
+      recordBtn.addEventListener("mouseup", stopRecording);
+      recordBtn.addEventListener("mouseleave", stopRecording);
+    </script>
+  </body>
+</html>
